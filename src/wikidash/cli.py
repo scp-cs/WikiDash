@@ -27,8 +27,9 @@ def main(argv: list[str] | None = None) -> int:
         print("Pass a path or set the WIKICOMMA_CONFIG environment variable.", file=sys.stderr)
         return 1
 
-    if config.debug_config:
-        logging.getLogger('httpx').setLevel(logging.INFO if config.debug_config.httpx_logging else logging.WARNING)
+    # One line per request would drown our own messages, so it is opt-in.
+    httpx_logging = config.debug_config is not None and config.debug_config.httpx_logging
+    logging.getLogger("httpx").setLevel(logging.INFO if httpx_logging else logging.WARNING)
 
     return archive(config)
 

@@ -32,6 +32,17 @@ def test_fetch_sitemap_follows_sub_sitemaps_and_filters() -> None:
     assert requested == ["/sitemap.xml", "/sitemap_page_1.xml"]  # sitemap_other.xml is ignored
 
 
+def test_blacklist_ignores_the_domain() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=PAGE_1)
+
+    client = HttpClient(transport=httpx.MockTransport(handler))
+    for entry in ("secret", f"{WIKI}/secret", "https://old-domain.example/secret"):
+        assert set(fetch_sitemap(client, WIKI, blacklist=[entry])) == {"scp-001", "tales:one"}
+    # The sitemap uses the custom domain, the blacklist the wikidot one.
+    assert "tales:one" not in fetch_sitemap(client, WIKI, blacklist=[f"{WIKI}/tales:one"])
+
+
 def test_page_name_from_url() -> None:
     assert page_name_from_url(f"{WIKI}/main", WIKI) == "main"
     assert page_name_from_url(f"{WIKI}/", WIKI) is None

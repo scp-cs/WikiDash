@@ -11,10 +11,13 @@
     forum/...                      see forum_store.py
 """
 
+import os
 import shutil
+import tempfile
 from pathlib import Path
 
 from .archive7z import Archive7z
+from .errors import WikidashError
 from .logging import create_logger
 from .models import PageMeta
 from .paths import normalize_page_name, reencode_component
@@ -44,6 +47,18 @@ class Workspace:
             self.pending_revisions,
         ):
             store.save()
+
+    def ensure_writable(self) -> None:
+        """Fail early: otherwise pages get downloaded and only then cannot be saved."""
+        try:
+            self.meta.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=self.meta, prefix=".write-test"):
+                pass
+        except OSError as err:
+            uid = os.getuid() if hasattr(os, "getuid") else "unknown"
+            raise WikidashError(
+                f"cannot write to {self.meta.absolute()} as uid {uid}: {err}"
+            ) from err
 
     # --- page metadata -------------------------------------------------
 
