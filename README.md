@@ -39,7 +39,8 @@ Same fields as WikiComma (see `config.example.json`):
 | `delay_ms` | pause before each page job |
 | `user_list_cache_freshness` | seconds a user profile counts as fresh (default 86400) |
 | `http_proxy`, `socks_proxy` | `{address, port}`; http for `http://` URLs, SOCKS for `https://` |
-| `blacklist` | sitemap URLs or page names to skip |
+| `blacklist` | page URLs or names to skip. Only the page name counts: the domain is ignored and an entry applies to every wiki. Already archived copies are kept, just not updated |
+| `debug.httpx_logging` | `true` logs every HTTP request (default: off) |
 | `scuttle_url` | report progress to SCUTTLE (`POST <url>/backup/status`) |
 | `parallel_wikis` | wikis archived at once (default 3, was hard-coded) |
 

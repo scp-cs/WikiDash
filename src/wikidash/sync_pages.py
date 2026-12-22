@@ -47,7 +47,8 @@ class PageSyncer:
             return
 
         meta = self._workspace.read_page_meta(name)
-        if _needs_refresh(meta, last_modified):
+        reason = _refresh_reason(meta, last_modified)
+        if reason is not None:
             try:
                 meta = self._refresh(name, last_modified, meta)
             except TRANSIENT_ERRORS as err:
@@ -59,7 +60,7 @@ class PageSyncer:
             self._postpone(name)
             return
 
-        self._fetch_missing_revisions(name, meta)
+        self._fetch_missing_revisions(name, meta, reason or "revisions missing")
         self._workspace.pending_pages.discard(name)
         self._counters.page_done()
 
@@ -143,12 +144,15 @@ class PageSyncer:
 
     # --- revision sources ----------------------------------------------
 
-    def _fetch_missing_revisions(self, name: str, meta: PageMeta) -> None:
+    def _fetch_missing_revisions(self, name: str, meta: PageMeta, reason: str) -> None:
         have = self._workspace.local_revisions(name)
+        missing = [r for r in meta.revisions if r.revision not in have]
+        log.info(
+            "Page %s (%s): fetching %s of %s revisions",
+            name, reason, len(missing), len(meta.revisions),
+        )
         fetched_any = False
-        for revision in meta.revisions:
-            if revision.revision in have:
-                continue
+        for revision in missing:
             try:
                 text = self._source.revision_source(revision.global_revision)
             except TRANSIENT_ERRORS as err:
@@ -163,10 +167,14 @@ class PageSyncer:
             self._workspace.compress_revisions(name)
 
 
-def _needs_refresh(meta: PageMeta | None, last_modified: int | None) -> bool:
-    return (
-        meta is None
-        or last_modified is None  # no date from wikidot: always check
-        or meta.sitemap_update != last_modified
-        or meta.version < PAGE_METADATA_VERSION
-    )
+def _refresh_reason(meta: PageMeta | None, last_modified: int | None) -> str | None:
+    """Why the metadata has to be fetched again; None if it is current."""
+    if meta is None:
+        return "no local metadata"
+    if last_modified is None:
+        return "no date in sitemap"  # always check
+    if meta.sitemap_update != last_modified:
+        return "date changed"
+    if meta.version < PAGE_METADATA_VERSION:
+        return "old metadata version"
+    return None

@@ -22,6 +22,7 @@ def fetch_sitemap(
     client: HttpClient, wiki_url: str, blacklist: Collection[str] = ()
 ) -> SiteMap:
     """Collect all pages from /sitemap.xml and the sub-sitemaps it points to."""
+    blocked = blacklisted_names(blacklist, wiki_url)
     pages: SiteMap = {}
     pending = [f"{wiki_url}/sitemap.xml"]
     while pending:
@@ -35,13 +36,22 @@ def fetch_sitemap(
             loc = entry.find("loc")
             if loc is None:
                 continue
-            url = loc.get_text().strip()
-            name = page_name_from_url(url, wiki_url)
-            if name is None or url in blacklist or name in blacklist:
+            name = page_name_from_url(loc.get_text().strip(), wiki_url)
+            if name is None or name in blocked:
                 continue
             lastmod = entry.find("lastmod")
             pages[name] = parse_lastmod(lastmod.get_text().strip()) if lastmod else None
     return pages
+
+
+def blacklisted_names(blacklist: Iterable[str], wiki_url: str) -> set[str]:
+    """Page names of blacklist entries, which are page URLs or bare names.
+
+    The domain is ignored on purpose: a wiki with a custom domain can switch its
+    sitemap between that domain and wikidot.com at any time.
+    """
+    names = (page_name_from_url(entry.strip(), wiki_url) for entry in blacklist)
+    return {name for name in names if name is not None}
 
 
 def page_name_from_url(url: str, wiki_url: str) -> str | None:

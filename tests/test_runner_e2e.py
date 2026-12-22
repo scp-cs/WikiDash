@@ -5,8 +5,10 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 import httpx
+import pytest
 
 from wikidash.config import Config
+from wikidash.errors import WikidashError
 from wikidash.http import HttpClient
 from wikidash.progress import StatusSink
 from wikidash.runner import WikiRunner, run_all
@@ -67,9 +69,15 @@ class FakeSite:
         return {"status": "ok", "body": bodies[module]}
 
 
-def make_runner(tmp_path: Path, site: FakeSite) -> tuple[WikiRunner, UserList, Config]:
+def make_runner(
+    tmp_path: Path, site: FakeSite, blacklist: list[str] | None = None
+) -> tuple[WikiRunner, UserList, Config]:
     config = Config.from_dict(
-        {"base_directory": str(tmp_path), "wikis": [{"name": "t", "url": WIKI + "/"}]}
+        {
+            "base_directory": str(tmp_path),
+            "wikis": [{"name": "t", "url": WIKI + "/"}],
+            "blacklist": blacklist or [],
+        }
     )
     client = HttpClient(transport=httpx.MockTransport(site))
     users = UserList(tmp_path / "_users", client, cache_seconds=3600)
@@ -97,6 +105,34 @@ def test_full_run_then_noop_second_run(tmp_path: Path) -> None:
     second.run()
     fetched = [r for r in site.requests if "scp-001" in r or "ajax-module-connector" in r]
     assert fetched == []
+
+
+def test_blacklisted_page_is_kept_but_removed_page_is_deleted(tmp_path: Path) -> None:
+    site = FakeSite()
+    make_runner(tmp_path, site)[0].run()
+    meta = tmp_path / "t" / "meta"
+    # Pretend the previous run also archived a page that is gone from the wiki now.
+    page = (meta / "pages" / "scp-001.json").read_text("utf-8")
+    (meta / "pages" / "gone.json").write_text(page.replace("scp-001", "gone"), "utf-8")
+    (meta / "sitemap.json").write_text('{"scp-001": 1, "gone": 1}', "utf-8")
+
+    site.requests.clear()
+    make_runner(tmp_path, site, ["https://custom.example/scp-001"])[0].run()
+
+    assert not any("scp-001" in r or "ajax-module-connector" in r for r in site.requests)
+    assert (meta / "pages" / "scp-001.json").is_file()
+    assert (tmp_path / "t" / "pages" / "scp-001.7z").is_file()
+    assert not (meta / "pages" / "gone.json").exists()
+
+
+def test_unwritable_archive_fails_before_any_request(tmp_path: Path) -> None:
+    site = FakeSite()
+    runner, _, _ = make_runner(tmp_path, site)
+    (tmp_path / "t").write_text("a file where the directory should be")
+
+    with pytest.raises(WikidashError, match="cannot write to"):
+        runner.run()
+    assert site.requests == []
 
 
 def test_run_all_reports_failures(tmp_path: Path) -> None:

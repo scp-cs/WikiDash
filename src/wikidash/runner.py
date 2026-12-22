@@ -14,7 +14,14 @@ from .http import HttpClient
 from .logging import create_logger
 from .progress import Counters, ErrorKind, Status, StatusSink
 from .ratelimit import RateLimiter
-from .sitemap import SiteMap, fetch_sitemap, read_sitemap, removed_pages, write_sitemap
+from .sitemap import (
+    SiteMap,
+    blacklisted_names,
+    fetch_sitemap,
+    read_sitemap,
+    removed_pages,
+    write_sitemap,
+)
 from .sync_files import FileSyncer
 from .sync_forum import ForumSyncer
 from .sync_pages import PageSyncer
@@ -66,15 +73,20 @@ class WikiRunner:
 
     def _run_phases(self) -> None:
         name = self._wiki.name
+        sitemap_path = self._workspace.meta / "sitemap.json"
+        log.info("[%s] archive directory: %s", name, self._workspace.root.absolute())
+        self._workspace.ensure_writable()
+
         self._status.progress(Status.BUILDING_SITEMAP)
         sitemap = fetch_sitemap(self._client, self._wiki.url, self._config.blacklist)
         self._status.preflight(len(sitemap))
-        previous = read_sitemap(self._workspace.meta / "sitemap.json")
+        previous = read_sitemap(sitemap_path)
+        self._log_plan(sitemap, previous)
         self._forget_removed_pages(previous, sitemap)
 
         self._status.progress(Status.PAGES_MAIN, done=0, postponed=0)
         self._sync_pages(sitemap, previous)
-        write_sitemap(self._workspace.meta / "sitemap.json", sitemap)  # marks pages as done
+        write_sitemap(sitemap_path, sitemap)  # marks pages as done
 
         self._status.progress(Status.FORUMS_MAIN)
         ForumSyncer(self._forum_store, self._api, self._status).sync_all()
@@ -89,11 +101,39 @@ class WikiRunner:
         self._forum_store.compress_all()
         log.info("[%s] done", name)
 
+    def _log_plan(self, sitemap: SiteMap, previous: SiteMap | None) -> None:
+        """Say up front how much of the wiki is going to be checked again."""
+        if previous is None:
+            log.warning(
+                "[%s] no previous sitemap at %s, doing a full scan",
+                self._wiki.name,
+                (self._workspace.meta / "sitemap.json").absolute(),
+            )
+            return
+        new = sum(name not in previous for name in sitemap)
+        known = [(date, previous[name]) for name, date in sitemap.items() if name in previous]
+        undated = sum(date is None for date, _ in known)
+        unchanged = sum(date is not None and date == old for date, old in known)
+        log.info(
+            "[%s] previous sitemap has %s pages; now %s unchanged, %s changed, %s new, "
+            "%s without date",
+            self._wiki.name,
+            len(previous),
+            unchanged,
+            len(known) - undated - unchanged,
+            new,
+            undated,
+        )
+
     def _forget_removed_pages(self, previous: SiteMap | None, current: SiteMap) -> None:
         if previous is None:
-            log.info("[%s] no previous sitemap, doing a full scan", self._wiki.name)
             return
+        # Blacklisted pages are missing from `current` too, but still exist on the wiki:
+        # stop updating them, keep what is archived.
+        blacklisted = blacklisted_names(self._config.blacklist, self._wiki.url)
         for name in removed_pages(previous, current):
+            if name in blacklisted:
+                continue
             log.info("[%s] page %s was removed", self._wiki.name, name)
             meta = self._workspace.read_page_meta(name)
             self._workspace.remove_page(name)
