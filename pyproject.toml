@@ -9,6 +9,8 @@ dependencies = [
     "lxml>=5.0",
     "py7zr>=0.21",
     "random-user-agent>=1.0.1",
+    "fastapi[standard]>=0.168.4",
+    "uvicorn>=0.58.0",
 ]
 
 [project.optional-dependencies]
@@ -16,6 +18,7 @@ dev = ["pytest>=8", "mypy>=1.10", "ruff>=0.5"]
 
 [project.scripts]
 wikidash = "wikidash.cli:main"
+server = "server.entry:app_main"
 
 [build-system]
 requires = ["setuptools>=68"]
