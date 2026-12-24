@@ -12,20 +12,23 @@ from .scuttle import ScuttleConnector
 from .userlist import UserList
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, config_explicit: dict | None = None) -> int:
     parser = argparse.ArgumentParser(prog="wikidash", description="Archive Wikidot wikis.")
     parser.add_argument("config", nargs="?", help="config file (default: $WIKICOMMA_CONFIG or config.json)")
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
     args = parser.parse_args(argv)
 
     create_logger(None)
-    
-    try:
-        config = load_config(args.config)
-    except (OSError, ValueError, KeyError) as err:
-        print(f"Cannot load config: {err}", file=sys.stderr)
-        print("Pass a path or set the WIKICOMMA_CONFIG environment variable.", file=sys.stderr)
-        return 1
+
+    if not config_explicit:
+        try:
+            config = load_config(args.config)
+        except (OSError, ValueError, KeyError) as err:
+            print(f"Cannot load config: {err}", file=sys.stderr)
+            print("Pass a path or set the WIKICOMMA_CONFIG environment variable.", file=sys.stderr)
+            return 1
+    else:
+        config = Config.from_dict(config_explicit)
 
     # One line per request would drown our own messages, so it is opt-in.
     httpx_logging = config.debug_config is not None and config.debug_config.httpx_logging
